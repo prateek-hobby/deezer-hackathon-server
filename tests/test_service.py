@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from pipecat.frames.frames import InputAudioRawFrame, InputTransportMessageFrame, OutputAudioRawFrame, OutputTransportMessageFrame
 
 from realtime_voice.config import Settings
@@ -61,3 +62,12 @@ class HTTPTests(unittest.TestCase):
     def test_invalid_body_rejected(self):
         response = self.client.post("/internal/sessions", json={}, headers={"Authorization": "Bearer sixteen-character-token"})
         self.assertEqual(response.status_code, 400)
+
+    def test_websocket_requires_origin_and_single_use_ticket(self):
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect("/ws", headers={"origin": "http://evil.test"}):
+                pass
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect("/ws", headers={"origin": "http://localhost:3000"}) as socket:
+                socket.send_text(json.dumps({"type": "hello", "ticket": "expired"}))
+                socket.receive_text()
