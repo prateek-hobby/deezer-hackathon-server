@@ -11,10 +11,10 @@ python3.11 -m venv .venv
 cp .env.example .env
 ```
 
-Set the provider keys and the same random `VOICE_SERVICE_TOKEN` in this file and in Ragam's `.env`. Use a different secret from every provider credential. Run the service independently:
+Set the provider keys and the same random `VOICE_SERVICE_TOKEN` in this file and in Ragam's `.env`. The token must be at least 16 characters; use `openssl rand -hex 32` to generate it. It authenticates Flask's internal ticket/session requests to Pipecat, so a browser or another local process cannot mint voice tickets or release sessions. It is separate from every provider credential and must not be committed. Run the service independently:
 
 ```sh
-.venv/bin/python -m realtime_voice
+PYTHONPATH=src .venv/bin/python -m realtime_voice
 ```
 
 It binds only to `127.0.0.1:7861`. `GET /health` reports configuration/process readiness; it does not claim that provider connectivity or audible conversation has passed.
