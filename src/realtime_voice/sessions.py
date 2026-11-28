@@ -48,7 +48,7 @@ class TicketStore:
     def issue(self, track: dict[str, str], language: str, speak: bool) -> tuple[str, VoiceSession, float]:
         with self._lock:
             self._clean()
-            if self._active:
+            if self._active or self._tickets:
                 raise RuntimeError("busy")
             session = VoiceSession(
                 session_id=secrets.token_urlsafe(18),

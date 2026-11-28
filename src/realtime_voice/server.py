@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
-import secrets
 from contextlib import asynccontextmanager
 from typing import Any
 
