@@ -11,6 +11,8 @@ from realtime_voice.config import Settings
 from realtime_voice.server import create_app
 from realtime_voice.sessions import TicketStore
 from realtime_voice.transport import RagamFrameSerializer
+from realtime_voice.voice_energy import VoiceEnergy
+from pipecat.processors.frame_processor import FrameDirection
 
 
 class TicketTests(unittest.TestCase):
@@ -47,6 +49,29 @@ class SerializerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(payload)["type"], "ready")
 
 
+class VoiceEnergyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_speech_loudness_is_optional_and_resets_per_turn(self):
+        processor = VoiceEnergy()
+        processor.push_frame = AsyncMock()
+
+        async def add_level(level):
+            frame = InputAudioRawFrame(level.to_bytes(2, "little", signed=True) * 4800, 16000, 1)
+            await processor.process_frame(frame, FrameDirection.DOWNSTREAM)
+
+        processor.start_turn()
+        await add_level(0)
+        self.assertIsNone(processor.finish_turn())
+        processor.start_turn()
+        await add_level(680)
+        quiet = processor.finish_turn()
+        processor.start_turn()
+        await add_level(3600)
+        loud = processor.finish_turn()
+        self.assertGreater(loud, quiet)
+        processor.start_turn()
+        self.assertIsNone(processor.finish_turn())
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
@@ -72,6 +97,16 @@ class HTTPTests(unittest.TestCase):
         second = self.client.post("/internal/sessions", json=body, headers={
             "Authorization": "Bearer sixteen-character-token", "X-Ragam-Session": "browser-a"})
         self.assertEqual(second.status_code, 200)
+
+    def test_webrtc_signaling_requires_service_credentials_and_owner(self):
+        route = "/internal/webrtc"
+        self.assertEqual(self.client.post(route, json={}).status_code, 403)
+        headers = {"Authorization": "Bearer sixteen-character-token", "X-Ragam-Owner": "f" * 64}
+        self.assertEqual(self.client.post(route, headers=headers, json={}).status_code, 400)
+        response = self.client.request("DELETE", route, headers=headers, json={
+            "attempt": "c72ee4c8-f3c9-4869-b82c-dc19b753efb7",
+        })
+        self.assertEqual(response.json(), {"released": False})
 
     def test_invalid_body_rejected(self):
         response = self.client.post("/internal/sessions", json={}, headers={"Authorization": "Bearer sixteen-character-token"})

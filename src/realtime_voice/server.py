@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 
 from . import PROTOCOL_VERSION
+from .browser import BrowserVoice
 from .config import Settings
 from .pipeline import run_pipeline
 from .sessions import TicketStore
@@ -37,16 +38,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     tickets = TicketStore(ticket_ttl=settings.ticket_ttl_seconds, session_ttl=settings.session_ttl_seconds)
     running_tasks: dict[str, asyncio.Task] = {}
     issue_lock = asyncio.Lock()
+    browser_voice = BrowserVoice(settings)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         yield
+        await browser_voice.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    browser_voice.register(app)
 
     @app.get("/health")
     async def health():
-        return {**settings.status(), "active_sessions": tickets.active(), "pending_tickets": tickets.pending()}
+        return {**settings.status(), "active_sessions": tickets.active() + len(browser_voice.peers),
+                "pending_tickets": tickets.pending()}
 
     @app.post("/internal/sessions")
     async def issue_session(request: Request):
