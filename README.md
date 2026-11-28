@@ -19,7 +19,7 @@ Set the provider keys and the same random `VOICE_SERVICE_TOKEN` in this file and
 
 It binds only to `127.0.0.1:7861`. `GET /health` reports configuration/process readiness; it does not claim that provider connectivity or audible conversation has passed.
 
-The browser protocol is `ragam.voice.v1`: text WebSocket messages are versioned JSON control/events and binary messages are PCM16 mono, 16 kHz input or 48 kHz output. The canonical contract is [voice-protocol.md](../ragam/docs/architecture/voice-protocol.md), and the acceptance gates live in [Ragam's architecture plan](../ragam/docs/architecture/live-voice-v1.md) when the two repositories are siblings.
+The browser protocol is `ragam.voice.v1`: text WebSocket messages are versioned JSON control/events; input binary messages are PCM16 mono at 16 kHz, and output binary messages contain a 12-byte `RAGM` generation/sequence header followed by 48 kHz PCM16 mono. The canonical contract is [voice-protocol.md](../ragam/docs/architecture/voice-protocol.md), and the acceptance gates live in [Ragam's architecture plan](../ragam/docs/architecture/live-voice-v1.md) when the two repositories are siblings.
 
 ## Checks
 

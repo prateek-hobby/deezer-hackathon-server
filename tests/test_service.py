@@ -32,7 +32,9 @@ class SerializerTests(unittest.IsolatedAsyncioTestCase):
         control = await serializer.deserialize(json.dumps({"type": "bye"}))
         self.assertIsInstance(control, InputTransportMessageFrame)
         self.assertEqual(control.message["type"], "bye")
-        self.assertEqual(await serializer.serialize(OutputAudioRawFrame(b"x", 48000, 1)), b"x")
+        audio_payload = await serializer.serialize(OutputAudioRawFrame(b"x", 48000, 1))
+        self.assertEqual(audio_payload[:4], b"RAGM")
+        self.assertEqual(audio_payload[12:], b"x")
         payload = await serializer.serialize(OutputTransportMessageFrame({"type": "ready"}))
         self.assertEqual(json.loads(payload)["type"], "ready")
 

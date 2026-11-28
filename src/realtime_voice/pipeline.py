@@ -105,6 +105,7 @@ async def run_pipeline(websocket: WebSocket, session: VoiceSession, settings: Se
         )
         await output.send_message(OutputTransportMessageFrame(message=message))
 
+    serializer = RagamFrameSerializer()
     params = FastAPIWebsocketParams(
         audio_in_enabled=True,
         audio_in_sample_rate=INPUT_SAMPLE_RATE,
@@ -112,7 +113,7 @@ async def run_pipeline(websocket: WebSocket, session: VoiceSession, settings: Se
         audio_out_enabled=session.speak,
         audio_out_sample_rate=OUTPUT_SAMPLE_RATE,
         audio_out_channels=1,
-        serializer=RagamFrameSerializer(),
+        serializer=serializer,
         fixed_audio_packet_size=1920,
         session_timeout=settings.session_ttl_seconds,
         allowed_origins=[settings.allowed_origin],
@@ -155,6 +156,7 @@ async def run_pipeline(websocket: WebSocket, session: VoiceSession, settings: Se
     async def user_started(_aggregator, _strategy):
         metrics.turn_id += 1
         metrics.response_generation += 1
+        serializer.set_generation(metrics.response_generation)
         metrics.marks.clear()
         metrics.mark("speech_started")
         await emit("speech_started")

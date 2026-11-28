@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from typing import Any
 
 from pipecat.frames.frames import (
@@ -21,7 +22,18 @@ from . import INPUT_SAMPLE_RATE
 
 
 class RagamFrameSerializer(FrameSerializer):
-    """Binary messages are PCM16 mono; text messages are versioned controls."""
+    """Binary messages carry a small generation header followed by PCM16 mono."""
+
+    AUDIO_MAGIC = b"RAGM"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.response_generation = 0
+        self.sequence = 0
+
+    def set_generation(self, response_generation: int) -> None:
+        self.response_generation = response_generation
+        self.sequence = 0
 
     async def serialize(self, frame: Frame) -> str | bytes | None:
         if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
@@ -29,7 +41,9 @@ class RagamFrameSerializer(FrameSerializer):
         if isinstance(frame, InterruptionFrame):
             return json.dumps({"protocol": "ragam.voice.v1", "type": "response_cancelled"})
         if isinstance(frame, (OutputAudioRawFrame, AudioRawFrame)):
-            return frame.audio
+            header = self.AUDIO_MAGIC + struct.pack(">II", self.response_generation, self.sequence)
+            self.sequence += 1
+            return header + frame.audio
         return None
 
     async def deserialize(self, data: str | bytes) -> Frame | None:
