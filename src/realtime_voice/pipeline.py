@@ -114,7 +114,6 @@ async def run_pipeline(websocket: WebSocket, session: VoiceSession, settings: Se
         audio_out_sample_rate=OUTPUT_SAMPLE_RATE,
         audio_out_channels=1,
         serializer=serializer,
-        fixed_audio_packet_size=1920,
         session_timeout=settings.session_ttl_seconds,
         allowed_origins=[settings.allowed_origin],
     )
