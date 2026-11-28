@@ -1,0 +1,63 @@
+import asyncio
+import json
+import unittest
+from unittest.mock import AsyncMock
+
+from fastapi.testclient import TestClient
+from pipecat.frames.frames import InputAudioRawFrame, InputTransportMessageFrame, OutputAudioRawFrame, OutputTransportMessageFrame
+
+from realtime_voice.config import Settings
+from realtime_voice.server import create_app
+from realtime_voice.sessions import TicketStore
+from realtime_voice.transport import RagamFrameSerializer
+
+
+class TicketTests(unittest.TestCase):
+    def test_ticket_is_single_use_and_busy_is_bounded(self):
+        store = TicketStore(clock=lambda: 10.0)
+        token, session, _ = store.issue({"id": "1", "title": "Time", "artist": "Pink Floyd"}, "en", True)
+        self.assertEqual(store.redeem(token), session)
+        self.assertIsNone(store.redeem(token))
+        with self.assertRaises(RuntimeError):
+            store.issue({"id": "2", "title": "B", "artist": "A"}, "en", True)
+
+
+class SerializerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_audio_and_control_frames(self):
+        serializer = RagamFrameSerializer()
+        audio = await serializer.deserialize(b"\x00\x00" * 320)
+        self.assertIsInstance(audio, InputAudioRawFrame)
+        self.assertEqual((audio.sample_rate, audio.num_channels), (16000, 1))
+        control = await serializer.deserialize(json.dumps({"type": "bye"}))
+        self.assertIsInstance(control, InputTransportMessageFrame)
+        self.assertEqual(control.message["type"], "bye")
+        self.assertEqual(await serializer.serialize(OutputAudioRawFrame(b"x", 48000, 1)), b"x")
+        payload = await serializer.serialize(OutputTransportMessageFrame({"type": "ready"}))
+        self.assertEqual(json.loads(payload)["type"], "ready")
+
+
+class HTTPTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = Settings(
+            gradium_api_key="g",
+            gradium_voice_id="",
+            llm_base_url="https://llm.example/v1/chat/completions",
+            llm_api_key="l",
+            llm_model="m",
+            service_token="sixteen-character-token",
+        )
+        self.client = TestClient(create_app(self.settings))
+
+    def test_health_and_authenticated_issue(self):
+        self.assertEqual(self.client.get("/health").status_code, 200)
+        body = {"track": {"id": "1", "title": "Time", "artist": "Pink Floyd"}, "lang": "en", "speak": True}
+        self.assertEqual(self.client.post("/internal/sessions", json=body).status_code, 403)
+        response = self.client.post("/internal/sessions", json=body, headers={"Authorization": "Bearer sixteen-character-token"})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["protocol"], "ragam.voice.v1")
+        self.assertTrue(data["ticket"])
+
+    def test_invalid_body_rejected(self):
+        response = self.client.post("/internal/sessions", json={}, headers={"Authorization": "Bearer sixteen-character-token"})
+        self.assertEqual(response.status_code, 400)

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ragam-realtime-voice"
+version = "0.1.0"
+description = "Standalone Pipecat voice service for Ragam"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.115.6",
+  "pipecat-ai[websocket,silero,runner,openai]==1.5.0",
+  "python-dotenv==1.0.1",
+  "uvicorn[standard]==0.34.0",
+]
+
+[project.scripts]
+realtime-voice = "realtime_voice.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

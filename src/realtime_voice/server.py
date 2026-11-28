@@ -1,0 +1,118 @@
+"""FastAPI surface for authenticated tickets and a local browser WebSocket."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import secrets
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+
+from . import PROTOCOL_VERSION
+from .config import Settings
+from .pipeline import run_pipeline
+from .sessions import TicketStore
+
+
+def _valid_track(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == {"id", "title", "artist"}
+        and isinstance(value["id"], str)
+        and 1 <= len(value["id"]) <= 64
+        and isinstance(value["title"], str)
+        and 1 <= len(value["title"].strip()) <= 200
+        and isinstance(value["artist"], str)
+        and len(value["artist"]) <= 200
+    )
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    tickets = TicketStore(ticket_ttl=settings.ticket_ttl_seconds, session_ttl=settings.session_ttl_seconds)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+    @app.get("/health")
+    async def health():
+        return {**settings.status(), "active_sessions": tickets.active()}
+
+    @app.post("/internal/sessions")
+    async def issue_session(request: Request):
+        auth = request.headers.get("Authorization", "")
+        expected = "Bearer " + settings.service_token
+        if not settings.service_token or not hmac.compare_digest(auth, expected):
+            raise HTTPException(status_code=403, detail="forbidden")
+        raw = await request.body()
+        if len(raw) > 16_384:
+            raise HTTPException(status_code=413, detail="body_too_large")
+        try:
+            body = json.loads(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="invalid_request") from None
+        if (
+            not isinstance(body, dict)
+            or set(body) != {"track", "lang", "speak"}
+            or not _valid_track(body["track"])
+            or body["lang"] not in {"en", "fr", "any"}
+            or not isinstance(body["speak"], bool)
+        ):
+            raise HTTPException(status_code=400, detail="invalid_request")
+        try:
+            ticket, session, expires = tickets.issue(
+                {key: value.strip() for key, value in body["track"].items()}, body["lang"], body["speak"]
+            )
+        except RuntimeError:
+            raise HTTPException(status_code=409, detail="busy") from None
+        return {
+            "protocol": PROTOCOL_VERSION,
+            "session_id": session.session_id,
+            "ticket": ticket,
+            "expires_at": expires,
+            "websocket_url": settings.websocket_url,
+            "audio": {"input": {"format": "pcm_s16le", "sample_rate": 16000, "channels": 1},
+                       "output": {"format": "pcm_s16le", "sample_rate": 48000, "channels": 1}},
+        }
+
+    @app.websocket("/ws")
+    async def websocket_endpoint(websocket: WebSocket):
+        origin = websocket.headers.get("origin", "")
+        if origin != settings.allowed_origin:
+            await websocket.close(code=4403)
+            return
+        await websocket.accept(subprotocol=PROTOCOL_VERSION)
+        try:
+            raw = await asyncio.wait_for(websocket.receive_text(), timeout=5)
+            hello = json.loads(raw)
+            token = hello.get("ticket") if isinstance(hello, dict) else None
+        except (asyncio.TimeoutError, ValueError, TypeError):
+            await websocket.close(code=4400)
+            return
+        if not isinstance(token, str):
+            await websocket.close(code=4401)
+            return
+        session = tickets.redeem(token)
+        if session is None:
+            await websocket.close(code=4401)
+            return
+        await websocket.send_text(json.dumps({
+            "protocol": PROTOCOL_VERSION,
+            "type": "ready",
+            "session_id": session.session_id,
+            "turn_id": 0,
+            "response_generation": 0,
+            "audio": {"input_sample_rate": 16000, "output_sample_rate": 48000, "channels": 1},
+        }, separators=(",", ":")))
+        try:
+            await run_pipeline(websocket, session, settings)
+        finally:
+            tickets.release(session.session_id)
+
+    return app
