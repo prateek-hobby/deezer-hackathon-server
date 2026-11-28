@@ -64,6 +64,7 @@ class HTTPTests(unittest.TestCase):
     def test_invalid_body_rejected(self):
         response = self.client.post("/internal/sessions", json={}, headers={"Authorization": "Bearer sixteen-character-token"})
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.delete("/internal/sessions/unused").status_code, 403)
 
     def test_websocket_requires_origin_and_single_use_ticket(self):
         with self.assertRaises(WebSocketDisconnect):
