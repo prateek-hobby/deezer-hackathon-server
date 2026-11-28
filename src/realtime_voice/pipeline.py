@@ -200,4 +200,8 @@ async def run_pipeline(websocket: WebSocket, session: VoiceSession, settings: Se
         await runner.add_workers(worker)
         await runner.run()
     finally:
+        try:
+            await emit("closed")
+        except Exception:
+            pass
         await websocket.close()

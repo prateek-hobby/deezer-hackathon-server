@@ -32,6 +32,7 @@ def _valid_track(value: Any) -> bool:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     tickets = TicketStore(ticket_ttl=settings.ticket_ttl_seconds, session_ttl=settings.session_ttl_seconds)
+    running_tasks: dict[str, asyncio.Task] = {}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -80,6 +81,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                        "output": {"format": "pcm_s16le", "sample_rate": 48000, "channels": 1}},
         }
 
+    @app.delete("/internal/sessions/{session_id}")
+    async def release_session(session_id: str, request: Request):
+        auth = request.headers.get("Authorization", "")
+        expected = "Bearer " + settings.service_token
+        if not settings.service_token or not hmac.compare_digest(auth, expected):
+            raise HTTPException(status_code=403, detail="forbidden")
+        task = running_tasks.get(session_id)
+        if task and task is not asyncio.current_task():
+            task.cancel()
+        tickets.release(session_id)
+        return {"released": bool(task)}
+
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):
         origin = websocket.headers.get("origin", "")
@@ -109,9 +122,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "response_generation": 0,
             "audio": {"input_sample_rate": 16000, "output_sample_rate": 48000, "channels": 1},
         }, separators=(",", ":")))
+        running_tasks[session.session_id] = asyncio.current_task()
         try:
             await run_pipeline(websocket, session, settings)
         finally:
+            running_tasks.pop(session.session_id, None)
             tickets.release(session.session_id)
 
     return app
