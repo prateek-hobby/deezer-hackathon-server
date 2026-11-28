@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -14,6 +15,8 @@ from . import PROTOCOL_VERSION
 from .config import Settings
 from .pipeline import run_pipeline
 from .sessions import TicketStore
+
+LOG = logging.getLogger("ragam.realtime_voice")
 
 
 def _valid_track(value: Any) -> bool:
@@ -33,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     tickets = TicketStore(ticket_ttl=settings.ticket_ttl_seconds, session_ttl=settings.session_ttl_seconds)
     running_tasks: dict[str, asyncio.Task] = {}
+    issue_lock = asyncio.Lock()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -42,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {**settings.status(), "active_sessions": tickets.active()}
+        return {**settings.status(), "active_sessions": tickets.active(), "pending_tickets": tickets.pending()}
 
     @app.post("/internal/sessions")
     async def issue_session(request: Request):
@@ -65,12 +69,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             or not isinstance(body["speak"], bool)
         ):
             raise HTTPException(status_code=400, detail="invalid_request")
-        try:
-            ticket, session, expires = tickets.issue(
-                {key: value.strip() for key, value in body["track"].items()}, body["lang"], body["speak"]
-            )
-        except RuntimeError:
-            raise HTTPException(status_code=409, detail="busy") from None
+        owner_id = request.headers.get("X-Ragam-Session", "")
+        if len(owner_id) > 128:
+            raise HTTPException(status_code=400, detail="invalid_request")
+        async with issue_lock:
+            for old_session_id in tickets.replace_owner(owner_id):
+                old_task = running_tasks.get(old_session_id)
+                if old_task and old_task is not asyncio.current_task():
+                    old_task.cancel()
+            try:
+                ticket, session, expires = tickets.issue(
+                    {key: value.strip() for key, value in body["track"].items()},
+                    body["lang"], body["speak"], owner_id,
+                )
+            except RuntimeError:
+                LOG.info("voice session busy active=%d pending=%d owner_present=%s",
+                         tickets.active(), tickets.pending(), bool(owner_id))
+                raise HTTPException(status_code=409, detail="busy") from None
         return {
             "protocol": PROTOCOL_VERSION,
             "session_id": session.session_id,

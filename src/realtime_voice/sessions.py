@@ -15,6 +15,7 @@ class VoiceSession:
     language: str
     speak: bool
     created_at: float
+    owner_id: str = ''
 
 
 @dataclass
@@ -45,7 +46,24 @@ class TicketStore:
             if session.created_at + self.session_ttl <= now:
                 self._active.pop(sid, None)
 
-    def issue(self, track: dict[str, str], language: str, speak: bool) -> tuple[str, VoiceSession, float]:
+    def replace_owner(self, owner_id: str) -> list[str]:
+        """Drop stale tickets/sessions belonging to one browser session only."""
+        if not owner_id:
+            return []
+        with self._lock:
+            self._clean()
+            released = []
+            for token, ticket in list(self._tickets.items()):
+                if ticket.session.owner_id == owner_id:
+                    self._tickets.pop(token, None)
+            for session_id, session in list(self._active.items()):
+                if session.owner_id == owner_id:
+                    self._active.pop(session_id, None)
+                    released.append(session_id)
+            return released
+
+    def issue(self, track: dict[str, str], language: str, speak: bool,
+              owner_id: str = '') -> tuple[str, VoiceSession, float]:
         with self._lock:
             self._clean()
             if self._active or self._tickets:
@@ -56,6 +74,7 @@ class TicketStore:
                 language=language,
                 speak=speak,
                 created_at=self._clock(),
+                owner_id=owner_id,
             )
             token = secrets.token_urlsafe(32)
             expires = self._clock() + self.ticket_ttl
@@ -81,3 +100,8 @@ class TicketStore:
         with self._lock:
             self._clean()
             return len(self._active)
+
+    def pending(self) -> int:
+        with self._lock:
+            self._clean()
+            return len(self._tickets)

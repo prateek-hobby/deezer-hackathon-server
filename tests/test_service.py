@@ -22,6 +22,14 @@ class TicketTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             store.issue({"id": "2", "title": "B", "artist": "A"}, "en", True)
 
+    def test_same_owner_can_replace_a_stale_pending_ticket(self):
+        store = TicketStore(clock=lambda: 10.0)
+        first, _, _ = store.issue({"id": "1", "title": "A", "artist": "B"}, "en", True, "browser-a")
+        self.assertTrue(first)
+        self.assertEqual(store.replace_owner("browser-a"), [])
+        second, _, _ = store.issue({"id": "2", "title": "C", "artist": "D"}, "en", True, "browser-a")
+        self.assertNotEqual(first, second)
+
 
 class SerializerTests(unittest.IsolatedAsyncioTestCase):
     async def test_audio_and_control_frames(self):
@@ -55,11 +63,15 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.client.get("/health").status_code, 200)
         body = {"track": {"id": "1", "title": "Time", "artist": "Pink Floyd"}, "lang": "en", "speak": True}
         self.assertEqual(self.client.post("/internal/sessions", json=body).status_code, 403)
-        response = self.client.post("/internal/sessions", json=body, headers={"Authorization": "Bearer sixteen-character-token"})
+        response = self.client.post("/internal/sessions", json=body, headers={
+            "Authorization": "Bearer sixteen-character-token", "X-Ragam-Session": "browser-a"})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["protocol"], "ragam.voice.v1")
         self.assertTrue(data["ticket"])
+        second = self.client.post("/internal/sessions", json=body, headers={
+            "Authorization": "Bearer sixteen-character-token", "X-Ragam-Session": "browser-a"})
+        self.assertEqual(second.status_code, 200)
 
     def test_invalid_body_rejected(self):
         response = self.client.post("/internal/sessions", json={}, headers={"Authorization": "Bearer sixteen-character-token"})
