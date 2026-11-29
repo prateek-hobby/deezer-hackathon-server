@@ -30,6 +30,7 @@ from pipecat.transports.smallwebrtc.request_handler import (
     IceCandidate, SmallWebRTCPatchRequest, SmallWebRTCRequest, SmallWebRTCRequestHandler,
 )
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.turns.user_mute import FunctionCallUserMuteStrategy
 from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
@@ -376,6 +377,9 @@ async def run_browser_voice(connection, settings, initial_state, language, music
                 start=[MinWordsUserTurnStartStrategy(min_words=3, use_interim=True)],
                 stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.9)],
             ),
+            # Hold listener audio while a music tool runs, so speech (or music leaking into the mic)
+            # cannot cancel a skip or a Loved Tracks save halfway through.
+            user_mute_strategies=[FunctionCallUserMuteStrategy()],
         ),
     )
 
