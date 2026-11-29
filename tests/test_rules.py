@@ -77,6 +77,16 @@ class EndSessionRules(unittest.TestCase):
         self.assertFalse(allows_music_action("end_session", "what album is this", {}))
 
 
+class BlendRules(unittest.TestCase):
+    def test_blend_needs_someone_else_in_the_words(self):
+        from realtime_voice.rules import allows_music_action, wants_blend
+        for words in ["I'm with my friend Maya, she loves Khruangbin", "we both like Daft Punk", "find something for us",
+                      "we're listening together", "je suis avec mon ami"]:
+            self.assertTrue(wants_blend(words), words)
+        for words in ["play something calm", "I love this song", "my friend told me about this song"]:
+            self.assertFalse(allows_music_action("blend_tastes", words, {}), words)
+
+
 class RoutingRules(unittest.TestCase):
     def test_allowed_actions_pass_through(self):
         from realtime_voice.rules import route_music_action

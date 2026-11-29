@@ -60,6 +60,10 @@ CASES = [
     ("I'm done for today, show me the recap.", {"end"}),
     ("This song feels like the end of the world.", {"reflect", "none"}),
     ("Give me something for right now.", {"suggest", "next:themed"}),
+    ("I'm here with my friend Maya, she loves Khruangbin and I'm more into Radiohead. Find us something.", {"blend:2"}),
+    ("We're listening together, I like Daft Punk and my brother likes Pink Floyd.", {"blend:2"}),
+    ("I'm with my friend, find something for both of us.", {"none", "blend-ask"}),
+    ("My friend told me about this song.", {"none", "reflect"}),
 ]
 
 
@@ -80,6 +84,9 @@ def effect(call, words):
         return "suggest"
     if action == "end_session":
         return "end"
+    if action == "blend_tastes":
+        people = [p for p in args.get("people") or [] if isinstance(p, dict) and p.get("artists")]
+        return f"blend:{len(people)}" if len(people) >= 2 else "blend-ask"
     if action == "skip_track":
         return "next:themed" if args.get("themes") else "next"
     if action == "play_track":

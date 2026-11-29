@@ -74,6 +74,8 @@ def allows_music_action(name, words, args):
         return wants_play(words) or bool(args.get("pick_id") and OFFERED_CHOICE.fullmatch(words.strip().lower()))
     if name == "end_session":
         return wants_end(words)
+    if name == "blend_tastes":
+        return wants_blend(words)
     return True
 
 
@@ -92,6 +94,20 @@ END_CUE = re.compile(
     r"(i'?m|we'?re|i am|we are) (done|finished)( for (today|now|tonight))?|that'?s all( for (today|now))?|"
     r"show (me )?(the |my )?(recap|summary)|(the |my )?recap|terminer?|termine (la )?session|fin de (la )?session|"
     r"c'?est (tout|fini))\b")
+
+
+# Listening with someone else ("I'm with my friend", "for both of us", "we both like").
+BLEND_CUE = re.compile(
+    r"\b(with (my|a|our) (friend|girlfriend|boyfriend|partner|wife|husband|mom|mum|mother|dad|father|brother|sister|"
+    r"roommate|flatmate|colleague|family|kids?|son|daughter|date)|we('re| are)? (both|listening)|both of us|"
+    r"for (both of )?us|for the two of us|together|(my|our) (friend|girlfriend|boyfriend|partner|wife|husband|sister|"
+    r"brother|mom|dad|roommate) (likes?|loves?|is into|prefers?|listens to)|"
+    r"(she|he|they) (likes?|loves?|is into|are into|prefers?)|avec (mon|ma|mes) (ami|amie|amis|copine|copain|pote)|"
+    r"tous les deux|ensemble|pour nous)\b")
+
+
+def wants_blend(words: str) -> bool:
+    return _has(BLEND_CUE, words)
 
 
 def wants_end(words: str) -> bool:

@@ -68,6 +68,9 @@ PROMPT = (
     "Questions, replay, and passive listening do not imply preferences. Do not infer emotion or voice energy. "
     "When the listener asks to end, finish or wrap up the session, use end_session: the app shows a recap where they "
     "can save their liked songs as a Deezer playlist. Never list a playlist yourself. "
+    "When the listener is with someone else and says what each person likes ('I'm with Maya, she loves Khruangbin, "
+    "I'm into Radiohead'), use blend_tastes with one entry per person. If you only know one person's taste, ask "
+    "what the other likes instead of guessing. "
     "Player state may include the listener's local moment (morning, afternoon, evening, late_night, weekend). "
     "When they ask for something without a mood ('something for now', 'surprise me'), pass a fitting theme "
     "(late_night: calm, late night; morning: wake up, morning). Mention the moment only when it helps, at most once."
@@ -78,6 +81,8 @@ REPLY_PROMPT = (
     "A saved preference informs Ragam picks. Only confirm a Deezer save if the tool confirms it. "
     "If feedback_saved is false, say the music started but feedback failed. "
     "For a lookup, briefly relay the matches or distinguish missing match, preview unavailable, and lookup failure. "
+    "If need_two_tastes, ask what the other person likes. After blend_tastes, say the picks sit between both tastes "
+    "and name one. "
     "If ended is true, say a warm one-sentence goodbye and that their recap is on screen, where they can save "
     "their liked songs as a playlist. Do not list songs."
 )
@@ -246,6 +251,13 @@ def _music_tool_schemas():
                        {"themes": {**theme_field, "description": "Requested qualities, for example calm or upbeat. Omit for a plain skip."}}, []),
         FunctionSchema("suggest_tracks", "Prepare Ragam-ranked options when the listener asks to browse or compare picks. Keeps the current song.",
                        {"themes": theme_field}, []),
+        FunctionSchema("blend_tastes", "Listening together: find songs between two or three people's tastes. One entry "
+                       "per person with the artists they like (a name if given, else null for the speaker).", {
+            "people": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "object", "properties": {
+                "name": {"type": ["string", "null"], "description": "The person's name, or null for the speaker."},
+                "artists": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+            }, "required": ["artists"]}},
+        }, ["people"]),
         FunctionSchema("end_session", "End the listening session and show the recap (what moved them, mood, liked "
                        "songs, save as a Deezer playlist). Only when the listener asks to end, finish or wrap up.", {}, []),
         FunctionSchema(
@@ -349,6 +361,19 @@ async def run_browser_voice(connection, settings, initial_state, language, music
             return await ui.music_command("suggest", call_id, listener_words=listener_words, **details)
         if name == "end_session":
             return await ui.music_command("end", call_id, **details)
+        if name == "blend_tastes":
+            people = []
+            for person in args.get("people") if isinstance(args.get("people"), list) else []:
+                if not isinstance(person, dict):
+                    continue
+                artists = text_list(person.get("artists"), 3)
+                person_name = person.get("name")
+                if artists:
+                    people.append({"name": person_name.strip()[:40] if isinstance(person_name, str) and person_name.strip() else None,
+                                   "artists": artists})
+            if len(people) < 2:
+                return {"ok": False, "error": "need_two_tastes"}
+            return await ui.music_command("blend", call_id, people=people[:3], listener_words=listener_words, **details)
         if name == "record_preference":
             theme = args.get("theme")
             theme = theme.strip()[:80] if isinstance(theme, str) else ""
