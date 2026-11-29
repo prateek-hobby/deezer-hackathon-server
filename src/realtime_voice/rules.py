@@ -1,0 +1,104 @@
+"""Deterministic rules on top of the LLM: what the listener must actually say before
+Ragam changes the music or records a like/dislike, and a gate for stray transcripts.
+
+The LLM proposes an action; these checks decide whether the listener's own words
+support it. Anything unclear does nothing, so the music never changes by accident.
+"""
+from __future__ import annotations
+
+import re
+
+from pipecat.frames.frames import Frame, InterimTranscriptionFrame, TranscriptionFrame
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[\w'’]+", text.lower())
+
+
+def _has(pattern: re.Pattern, text: str) -> bool:
+    return bool(pattern.search(text.lower()))
+
+
+# Explicit requests to move on. "change" alone is too vague ("it changed my mood"), so it needs an object.
+NEXT_CUE = re.compile(
+    r"\b(next|skip|another (one|song|track)|something else|change (the |this )?(song|track|music)|"
+    r"switch (it|the song|tracks?)|move on|play (something|another)|different (song|track)|"
+    r"suivant|suivante|passe|zappe|une autre|autre chose|change de (chanson|musique|morceau))\b")
+# Explicit requests to start playback.
+PLAY_CUE = re.compile(r"\b(play|put on|start|listen to|let'?s hear|replay|again|joue|mets|lance|écouter|rejoue)\b")
+# Clear dislike of a song. "bad" alone is left out on purpose ("not bad").
+DISLIKE_CUE = re.compile(
+    r"\b(hate|hated|sucks?|don'?t (really )?like|do not like|didn'?t like|dislike|not for me|not my (thing|style|vibe)|"
+    r"boring|awful|terrible|horrible|annoying|crap|shit|trash|garbage|worst|can'?t stand|cringe|"
+    r"déteste|nul|nulle|j'?aime pas|n'?aime pas|pas pour moi|chiant|horrible|insupportable)\b")
+# Clear liking of a song. "like" counts only as a verb ("I like it", "really like"), not "feels like".
+LIKE_CUE = re.compile(
+    r"\b((i|we|really|totally|so|do|definitely|actually|kinda|i'?d)\s+(really\s+|totally\s+|so\s+|kinda\s+)?"
+    r"(like|liked|love|loved|enjoy|enjoyed|dig)|like (it|this|that|this one|the song|the track)|"
+    r"love|loving|adore|great|amazing|awesome|beautiful|gorgeous|fantastic|incredible|perfect|favou?rite|"
+    r"banger|so good|really good|is good|'?s good|so nice|is nice|j'?adore|j'?aime|génial|magnifique|superbe|"
+    r"trop bien|canon|(add|save|put) (it |this |this song |this one )?(to|in|into) (my )?(liked|loved|likes|favou?rites)|"
+    r"heart (it|this)|ajoute(-la|-le)? (à|aux) (mes )?(favoris|titres? (aimés|coups de cœur)))\b")
+NEGATED_LIKE = re.compile(r"\b(don'?t|do not|didn'?t|never)\s+(really\s+)?(like|love|enjoy)\b|n'?aime pas|j'?aime pas")
+NOT_POSITIVE = re.compile(r"\bnot (that |so |very |really |too )?(great|good|nice|amazing|awesome|beautiful|perfect)\b")
+
+# One-word turns that are real commands; any other single word is treated as noise
+# (a cough, a lyric leaking from the speakers, "um").
+SHORT_COMMANDS = {
+    "next", "skip", "stop", "pause", "play", "again", "replay", "yes", "no", "yeah", "nope", "sure",
+    "thanks", "hello", "hi", "hey", "louder", "suivant", "suivante", "stop", "oui", "non", "merci", "encore",
+    "salut", "bonjour",
+}
+
+
+def wants_next(words: str) -> bool:
+    return _has(NEXT_CUE, words)
+
+
+def wants_play(words: str) -> bool:
+    return _has(PLAY_CUE, words)
+
+
+def sentiment_from_words(words: str) -> str | None:
+    """'dislike', 'like' or None when the listener's words don't clearly say either."""
+    text = words.lower()
+    dislike = bool(DISLIKE_CUE.search(text) or NEGATED_LIKE.search(text))
+    like = bool(LIKE_CUE.search(NEGATED_LIKE.sub(" ", text))) and not NOT_POSITIVE.search(text)
+    if dislike and like:
+        return None  # mixed or enthusiastic swearing: never act on it
+    return "dislike" if dislike else "like" if like else None
+
+
+def without_titles(words: str, titles) -> str:
+    """Song titles are names, not opinions: "Don't play Perfect" must not read as praise."""
+    text = words
+    for title in sorted((t for t in titles or [] if isinstance(t, str) and t.strip()), key=len, reverse=True):
+        text = re.sub(re.escape(title.strip()), " ", text, flags=re.IGNORECASE)
+    return text
+
+
+def checked_sentiment(proposed: str | None, words: str, titles=()) -> str:
+    """The listener's words decide like/dislike. The LLM's label is kept only when the words support it,
+    and a clear "I hate this song" counts even if the LLM labelled it neutral. Mixed stays mixed."""
+    said = sentiment_from_words(without_titles(words, titles))
+    if proposed in ("like", "dislike"):
+        return proposed if said == proposed else "neutral"
+    if proposed == "mixed":
+        return "mixed"
+    return said or "neutral"
+
+
+def is_noise(text: str) -> bool:
+    words = _words(text)
+    return not words or (len(words) == 1 and words[0] not in SHORT_COMMANDS)
+
+
+class NoiseGate(FrameProcessor):
+    """Drops stray one-word transcripts before they can start a turn or reach the LLM."""
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, (TranscriptionFrame, InterimTranscriptionFrame)) and is_noise(frame.text):
+            return
+        await self.push_frame(frame, direction)
