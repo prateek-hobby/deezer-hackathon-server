@@ -10,8 +10,12 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from pipecat.adapters.schemas.function_schema import FunctionSchema
-from pipecat.adapters.schemas.tools_schema import ToolsSchema
+try:
+    from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+    from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
+except ImportError:  # Pipecat <1.14 (kept for the 1.5 rollback environment).
+    from pipecat.adapters.schemas.function_schema import FunctionSchema
+    from pipecat.adapters.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import FunctionCallResultProperties, LLMContextFrame
