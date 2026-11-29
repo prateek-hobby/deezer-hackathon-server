@@ -1,11 +1,12 @@
 """Decision test: what would Ragam DO for each phrase?
 
 Sends the live service's exact system prompt and tool to the configured LLM with a fixed player
-state, applies the same code rules as browser.py, and compares the effect on the music with
+state, validates the same tool arguments as browser.py, and compares the effect on the music with
 what we expect. Run from the repo root:  PYTHONPATH=src .venv/Scripts/python scripts/eval_decisions.py
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -67,6 +68,13 @@ CASES = [
     ("Give me another one by them.", {"play-artist:fleetwood mac"}),
     ("I need another song in the same vibe.", {"next", "next:themed", "suggest"}),
     ("My friend told me about this song.", {"none", "reflect"}),
+    ("Play more Whitney Houston, I like her music.", {"play-artist:whitney houston"}),
+    ("More Whitney Houston please.", {"play-artist:whitney houston"}),
+    ("Could we hear something else from Whitney Houston?", {"play-artist:whitney houston"}),
+    ("I'd love another one from them.", {"play-artist:fleetwood mac"}),
+    ("Some more of their music would be great.", {"play-artist:fleetwood mac"}),
+    ("The second one, please.", {"play:142986206"}),
+    ("Don't play Whitney Houston. Keep this song on.", {"none"}),
 ]
 
 
@@ -77,10 +85,10 @@ def effect(call, words):
         return "provider_error"
     action = call["name"]
     args = json.loads(call["arguments"])
-    routed = rules.route_music_action(action, words, args, current_artist=CURRENT["artist"])
-    if routed is None:
-        return "none"
-    action, args = routed
+    validated = rules.validated_music_action(action, args)
+    if validated is None:
+        return "invalid_arguments"
+    action, args = validated
     if action == "get_track_facts":
         return "facts"
     if action == "suggest_tracks":
@@ -103,6 +111,10 @@ def effect(call, words):
             return "compare"
         titles = [t["title"] for t in [CURRENT, PREVIOUS, *PICKS]]
         sentiment = rules.checked_sentiment(args.get("sentiment"), words, titles)
+        # Match execute_music_tool: an unsupported inferred preference produces no
+        # reflection or feedback, even if the model attempted record_preference.
+        if not args.get("theme") and sentiment not in ("like", "dislike", "mixed"):
+            return "none"
         if sentiment == "dislike":
             pick = args.get("pick_id")
             if pick and pick != CURRENT["id"]:
@@ -112,10 +124,11 @@ def effect(call, words):
     return f"unknown:{action}"
 
 
-def ask(client, settings, phrase):
+def ask(client, settings, phrase, *, player=PLAYER, history=()):
     extra = {"reasoning_effort": "low"} if "gpt-oss" in settings.llm_model else {}
     body = {"model": settings.llm_model, "temperature": 0.2, "max_completion_tokens": 512, "tools": TOOLS, **extra,
-            "messages": [{"role": "system", "content": PROMPT + "\nPlayer state: " + json.dumps(PLAYER)},
+            "messages": [{"role": "system", "content": PROMPT + "\nPlayer state: " + json.dumps(player)},
+                         *history,
                          {"role": "user", "content": phrase}]}
     url = settings.llm_base_url if settings.llm_base_url.endswith("/chat/completions") else settings.llm_base_url.rstrip("/") + "/chat/completions"
     for _ in range(6):
@@ -133,11 +146,18 @@ def ask(client, settings, phrase):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--contains', default='', help='Only evaluate phrases containing this text.')
+    parser.add_argument('--runs', type=int, default=1, help='Repeat each selected case to check consistency.')
+    options = parser.parse_args()
+    cases = [case for case in CASES if options.contains.casefold() in case[0].casefold()] * max(1, options.runs)
+    if not cases:
+        parser.error('No matching cases')
     load_env(Path.cwd() / ".env")
     settings = Settings.from_env()
     fails = 0
     with httpx.Client() as client:
-        for phrase, accepted in CASES:
+        for phrase, accepted in cases:
             call, said = ask(client, settings, phrase)
             got = effect(call, phrase)
             ok = got in accepted
@@ -145,7 +165,7 @@ def main():
             print(f"{'PASS' if ok else 'FAIL'}  {phrase:<42} -> {got:<24} expected {sorted(accepted)}"
                   + ("" if ok else f"\n      tool={call} said={said!r}"))
             time.sleep(2)
-    print(f"\n{len(CASES) - fails}/{len(CASES)} passed")
+    print(f"\n{len(cases) - fails}/{len(cases)} passed")
     return int(bool(fails))
 
 

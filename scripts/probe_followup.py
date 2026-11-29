@@ -18,6 +18,13 @@ from realtime_voice.browser import REPLY_PROMPT  # noqa: E402
 from realtime_voice.config import Settings, load_env  # noqa: E402
 
 CASES = [
+    ("Play more Whitney Houston, I like her music.", "skip_track", {},
+     {"ok": False, "error": "no_playable_recommendation"}),
+    ("Give me more songs.", "suggest_tracks", {"themes": []}, {"ok": True, "tracks": [
+        {"id": "1", "title": "U Can't Touch This", "artist": "MC Hammer"},
+        {"id": "2", "title": "I Hate The Way I Look Today.", "artist": "Raye"},
+        {"id": "3", "title": "Treat People With Kindness", "artist": "Harry Styles"},
+    ]}),
     ("I love this song.", "record_preference", {"sentiment": "like"}, {"ok": True, "reflected": True, "music_changed": False}),
     ("Play Adventure of a Lifetime by Coldplay.", "play_track", {"title": "Adventure of a Lifetime", "artist": "Coldplay"},
      {"ok": True, "track": {"id": "111482314", "title": "Adventure of a Lifetime", "artist": "Coldplay"}, "music_changed": True}),
