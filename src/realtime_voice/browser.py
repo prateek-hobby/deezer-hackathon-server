@@ -414,7 +414,11 @@ async def run_browser_voice(connection, settings, initial_state, language, music
                 player["track_at_speech_start"] = turn_track
             system["content"] = PROMPT + "\nPlayer state: " + json.dumps(player, ensure_ascii=False, separators=(",", ":"))
 
-    worker = PipelineWorker(Pipeline([transport.input(), energy, stt, user, llm, tts, transport.output(), assistant]))
+    # NoiseGate drops stray one-word transcripts (a lyric leaking from the speakers, "um") before they
+    # can start a turn; real one-word commands such as "next" or "skip" pass.
+    worker = PipelineWorker(Pipeline([
+        transport.input(), energy, stt, rules.NoiseGate(), user, llm, tts, transport.output(), assistant,
+    ]))
     runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)
 
     @transport.event_handler("on_client_disconnected")
