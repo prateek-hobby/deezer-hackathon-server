@@ -62,6 +62,8 @@ CASES = [
 def effect(call, words):
     if call is None:
         return "none"
+    if call["name"] == "provider_error":
+        return "provider_error"
     action = call["name"]
     args = json.loads(call["arguments"])
     routed = rules.route_music_action(action, words, args)
@@ -103,6 +105,8 @@ def ask(client, settings, phrase):
         if r.status_code == 429:
             time.sleep(float(r.headers.get("retry-after", "8")) + 1)
             continue
+        if r.status_code == 400:
+            return {"name": "provider_error", "arguments": "{}"}, r.text[:200]
         r.raise_for_status()
         msg = r.json()["choices"][0]["message"]
         calls = msg.get("tool_calls") or []
