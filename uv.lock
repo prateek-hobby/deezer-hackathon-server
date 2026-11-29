@@ -2745,6 +2745,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "pipecat-ai", extra = ["runner", "webrtc", "websocket"] },
     { name = "python-dotenv" },
     { name = "uvicorn", extra = ["standard"] },
@@ -2753,6 +2754,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = "==0.115.6" },
+    { name = "httpx", specifier = ">=0.27,<1" },
     { name = "pipecat-ai", extras = ["websocket", "webrtc", "silero", "runner", "openai"], specifier = "==1.5.0" },
     { name = "python-dotenv", specifier = "==1.0.1" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.34.0" },

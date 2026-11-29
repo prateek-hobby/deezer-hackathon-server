@@ -9,6 +9,7 @@ description = "Standalone Pipecat voice service for Ragam"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi==0.115.6",
+  "httpx>=0.27,<1",
   "pipecat-ai[websocket,webrtc,silero,runner,openai]==1.5.0",
   "python-dotenv==1.0.1",
   "uvicorn[standard]==0.34.0",
