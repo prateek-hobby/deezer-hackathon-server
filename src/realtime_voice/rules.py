@@ -72,6 +72,8 @@ def allows_music_action(name, words, args):
         return wants_next(words) or bool(args.get("themes")) and wants_play(words)
     if name == "play_track":
         return wants_play(words) or bool(args.get("pick_id") and OFFERED_CHOICE.fullmatch(words.strip().lower()))
+    if name == "end_session":
+        return wants_end(words)
     return True
 
 
@@ -82,6 +84,18 @@ SUGGEST_CUE = re.compile(
 # Comparisons between two songs ("I prefer the previous song", "this is better than the last one").
 COMPARE_CUE = re.compile(r"\b(prefer|preferred|better than|worse than|more than the|je préfère|mieux que)\b")
 PREVIOUS_REF = re.compile(r"\b(previous|last|other|before|earlier|first one|précédente?|d'avant|l'autre)\b")
+
+
+# Ending the listening session ("can you end the session", "I'm done for today", "show me the recap").
+END_CUE = re.compile(
+    r"\b((end|finish|stop|close|wrap up|wrap)\b.{0,25}\b(session|conversation|for (today|now|tonight)|here)|"
+    r"(i'?m|we'?re|i am|we are) (done|finished)( for (today|now|tonight))?|that'?s all( for (today|now))?|"
+    r"show (me )?(the |my )?(recap|summary)|(the |my )?recap|terminer?|termine (la )?session|fin de (la )?session|"
+    r"c'?est (tout|fini))\b")
+
+
+def wants_end(words: str) -> bool:
+    return _has(END_CUE, words)
 
 
 def wants_suggestions(words: str) -> bool:
@@ -103,6 +117,10 @@ def route_music_action(name, words, args):
     """The tool to actually run as (name, args), or None when the listener's words support no action.
     A skip or play the rules block is re-routed when the words clearly asked for something else:
     a comparison is recorded, a browsing request shows suggestions. Nothing else changes the music."""
+    # "I need something calm" asks for a change now: switch songs rather than only listing options,
+    # unless the words also ask to browse ("show me", "suggest", "similar").
+    if name == "suggest_tracks" and wants_next(words) and not wants_suggestions(words):
+        return "skip_track", {"themes": args.get("themes") or []}
     if allows_music_action(name, words, args):
         return name, args
     if name in ("skip_track", "play_track"):

@@ -66,6 +66,17 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class EndSessionRules(unittest.TestCase):
+    def test_end_needs_an_explicit_request(self):
+        from realtime_voice.rules import allows_music_action, wants_end
+        for words in ["can you end the session", "I'm done for today", "show me the recap", "that's all for now",
+                      "let's wrap up the session", "on peut terminer la session"]:
+            self.assertTrue(wants_end(words), words)
+        for words in ["this song feels like the end of the world", "the ending is beautiful", "stop the music"]:
+            self.assertFalse(wants_end(words), words)
+        self.assertFalse(allows_music_action("end_session", "what album is this", {}))
+
+
 class RoutingRules(unittest.TestCase):
     def test_allowed_actions_pass_through(self):
         from realtime_voice.rules import route_music_action
@@ -88,3 +99,13 @@ class RoutingRules(unittest.TestCase):
         from realtime_voice.rules import route_music_action
         self.assertIsNone(route_music_action("skip_track", "it feels like time is slipping away", {}))
         self.assertIsNone(route_music_action("play_track", "I played this at my wedding", {}))
+
+
+class ChangeNowRules(unittest.TestCase):
+    def test_need_something_now_switches_but_browsing_does_not(self):
+        from realtime_voice.rules import route_music_action
+        self.assertEqual(route_music_action("suggest_tracks", "I need something calm.", {"themes": ["calm"]}),
+                         ("skip_track", {"themes": ["calm"]}))
+        self.assertEqual(route_music_action("suggest_tracks", "Show me something similar, but calmer.", {"themes": ["calm"]}),
+                         ("suggest_tracks", {"themes": ["calm"]}))
+        self.assertEqual(route_music_action("suggest_tracks", "I want something similar", {}), ("suggest_tracks", {}))

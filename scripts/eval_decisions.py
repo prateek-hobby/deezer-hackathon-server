@@ -56,6 +56,9 @@ CASES = [
     ("No dude, change.", {"next"}),
     ("Don't skip this one.", {"none"}),
     ("The drums sound terrible.", {"reflect"}),
+    ("I think I need to end the session, can you end it?", {"end"}),
+    ("I'm done for today, show me the recap.", {"end"}),
+    ("This song feels like the end of the world.", {"reflect", "none"}),
 ]
 
 
@@ -74,6 +77,8 @@ def effect(call, words):
         return "facts"
     if action == "suggest_tracks":
         return "suggest"
+    if action == "end_session":
+        return "end"
     if action == "skip_track":
         return "next:themed" if args.get("themes") else "next"
     if action == "play_track":

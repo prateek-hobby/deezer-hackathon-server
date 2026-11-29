@@ -65,14 +65,18 @@ PROMPT = (
     "For comparisons ('I prefer the previous song') use record_preference with preferred, never play_track, and do "
     "not infer dislike of the other song. Ask if the target is unclear. "
     "Extract only stated themes and aspects. Use lasting only for general tastes. "
-    "Questions, replay, and passive listening do not imply preferences. Do not infer emotion or voice energy."
+    "Questions, replay, and passive listening do not imply preferences. Do not infer emotion or voice energy. "
+    "When the listener asks to end, finish or wrap up the session, use end_session: the app shows a recap where they "
+    "can save their liked songs as a Deezer playlist. Never list a playlist yourself."
 )
 REPLY_PROMPT = (
     VOICE_STYLE
     + "Answer from the tool result. Only say music changed if music_changed is true, then name the song. "
     "A saved preference informs Ragam picks. Only confirm a Deezer save if the tool confirms it. "
     "If feedback_saved is false, say the music started but feedback failed. "
-    "For a lookup, briefly relay the matches or distinguish missing match, preview unavailable, and lookup failure."
+    "For a lookup, briefly relay the matches or distinguish missing match, preview unavailable, and lookup failure. "
+    "If ended is true, say a warm one-sentence goodbye and that their recap is on screen, where they can save "
+    "their liked songs as a playlist. Do not list songs."
 )
 PLAYBACK = {"playing", "paused", "ended", "loading", "unavailable"}
 VOICE_HISTORY_TURNS = 4
@@ -156,7 +160,9 @@ class RagamUIWorker(UIWorker):
             return
         self.set_player(payload.get("state"))
         if payload.get("ok") is True:
-            if payload.get("reflected") is True:
+            if payload.get("ended") is True:
+                result = {"ok": True, "ended": True}
+            elif payload.get("reflected") is True:
                 result = {"ok": True, "reflected": True}
             elif isinstance(payload.get("tracks"), list):
                 tracks = [track_state(track) for track in payload["tracks"][:3]]
@@ -214,6 +220,8 @@ def music_tool_schemas():
                        {"themes": {**theme_field, "description": "Requested qualities, for example calm or upbeat. Omit for a plain skip."}}, []),
         FunctionSchema("suggest_tracks", "Prepare Ragam-ranked options when the listener asks to browse or compare picks. Keeps the current song.",
                        {"themes": theme_field}, []),
+        FunctionSchema("end_session", "End the listening session and show the recap (what moved them, mood, liked "
+                       "songs, save as a Deezer playlist). Only when the listener asks to end, finish or wrap up.", {}, []),
         FunctionSchema(
             "record_preference", "Record an expressed like, dislike, nuance or comparison. A clear rejection can start the next ranked pick.",
             {
@@ -313,6 +321,8 @@ async def run_browser_voice(connection, settings, initial_state, language, music
             return await ui.music_command("next", call_id, **details)
         if name == "suggest_tracks":
             return await ui.music_command("suggest", call_id, listener_words=listener_words, **details)
+        if name == "end_session":
+            return await ui.music_command("end", call_id, **details)
         if name == "record_preference":
             theme = args.get("theme")
             theme = theme.strip()[:80] if isinstance(theme, str) else ""
@@ -436,14 +446,18 @@ async def run_browser_voice(connection, settings, initial_state, language, music
 
     @transport.event_handler("on_client_disconnected")
     async def disconnected(_transport, _connection):
+        LOG.info("Voice session end session=%s reason=client_disconnected turns=%d", session_id, turn)
         await runner.cancel()
 
     @connection.event_handler("closed")
     async def peer_closed(_connection):
+        LOG.info("Voice session end session=%s reason=peer_closed turns=%d", session_id, turn)
         await runner.cancel()
 
     @worker.event_handler("on_pipeline_error")
-    async def pipeline_error(_worker, _frame):
+    async def pipeline_error(_worker, frame):
+        LOG.warning("Voice pipeline error session=%s turn=%d error=%s", session_id, turn,
+                    type(getattr(frame, "exception", None) or frame).__name__)
         await worker.rtvi.send_server_message({"type": "voice-error"})
 
     async def watch_peer():
@@ -456,6 +470,7 @@ async def run_browser_voice(connection, settings, initial_state, language, music
             if connection.is_connected():
                 last_connected = loop.time()
             elif loop.time() - last_connected >= 12:
+                LOG.info("Voice session end session=%s reason=peer_lost_12s turns=%d", session_id, turn)
                 await runner.cancel()
                 return
 
