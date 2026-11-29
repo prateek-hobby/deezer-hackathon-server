@@ -7,7 +7,6 @@ what we expect. Run from the repo root:  PYTHONPATH=src .venv/Scripts/python scr
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -16,22 +15,10 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from realtime_voice import rules  # noqa: E402
-from realtime_voice.browser import PROMPT  # noqa: E402
+from realtime_voice.browser import PROMPT, music_tool_schemas  # noqa: E402
 from realtime_voice.config import Settings, load_env  # noqa: E402
 
-TOOL = {"type": "function", "function": {
-    "name": "music_discovery",
-    "description": "Control playback on request, look up facts, show suggestions, or reflect a stated preference.",
-    "parameters": {"type": "object", "required": ["action"], "properties": {
-        "action": {"type": "string", "enum": ["next", "suggest", "play", "facts", "reflect"]},
-        "themes": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
-        "artists": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
-        "pick_id": {"type": "string"}, "keep_playing": {"type": "boolean"}, "artist": {"type": "boolean"},
-        "sentiment": {"type": "string", "enum": ["like", "dislike", "mixed", "neutral"]},
-        "theme": {"type": "string"}, "aspect": {"type": "string", "enum": ["lyrical", "musical", "emotional"]},
-        "scope": {"type": "string", "enum": ["lasting", "session"]},
-        "preferred": {"type": "string", "enum": ["current", "previous"]},
-    }}}}
+TOOLS = [{"type": "function", "function": schema.to_default_dict()} for schema in music_tool_schemas()]
 
 CURRENT = {"id": "3599559", "title": "Landslide", "artist": "Fleetwood Mac"}
 PREVIOUS = {"id": "1109731", "title": "Time", "artist": "Pink Floyd"}
@@ -64,24 +51,32 @@ CASES = [
     ("I like the voice but not the drums.", {"reflect"}),
     ("Who are you?", {"none"}),
     ("baby baby baby oh", {"none"}),
-    ("Play Bohemian Rhapsody.", {"none", "suggest"}),
+    ("Play Bohemian Rhapsody.", {"play:Bohemian Rhapsody"}),
+    ("I need something calm.", {"next:themed"}),
+    ("No dude, change.", {"next"}),
+    ("Don't skip this one.", {"none"}),
+    ("The drums sound terrible.", {"reflect"}),
 ]
 
 
 def effect(call, words):
     if call is None:
         return "none"
-    args = call
-    action = args.get("action")
-    if action in ("facts", "suggest"):
-        return action
-    if action == "next":
-        return "next" if rules.wants_next(words) else "none (blocked next)"
-    if action == "play":
-        if not rules.wants_play(words):
-            return "none (blocked play)"
-        return f"play:{args.get('pick_id') or CURRENT['id']}"
-    if action == "reflect":
+    action = call["name"]
+    args = json.loads(call["arguments"])
+    if not rules.allows_music_action(action, words, args):
+        return "none"
+    if action == "get_track_facts":
+        return "facts"
+    if action == "suggest_tracks":
+        return "suggest"
+    if action == "skip_track":
+        return "next:themed" if args.get("themes") else "next"
+    if action == "play_track":
+        title = args.get("title")
+        offered = next((pick["id"] for pick in PICKS if pick["title"] == title), None)
+        return f"play:{args.get('pick_id') or offered or title or CURRENT['id']}"
+    if action == "record_preference":
         if args.get("preferred") in ("current", "previous"):
             return "compare"
         titles = [t["title"] for t in [CURRENT, PREVIOUS, *PICKS]]
@@ -97,7 +92,7 @@ def effect(call, words):
 
 def ask(client, settings, phrase):
     extra = {"reasoning_effort": "low"} if "gpt-oss" in settings.llm_model else {}
-    body = {"model": settings.llm_model, "temperature": 0.2, "max_completion_tokens": 512, "tools": [TOOL], **extra,
+    body = {"model": settings.llm_model, "temperature": 0.2, "max_completion_tokens": 512, "tools": TOOLS, **extra,
             "messages": [{"role": "system", "content": PROMPT + "\nPlayer state: " + json.dumps(PLAYER)},
                          {"role": "user", "content": phrase}]}
     url = settings.llm_base_url if settings.llm_base_url.endswith("/chat/completions") else settings.llm_base_url.rstrip("/") + "/chat/completions"
@@ -109,7 +104,7 @@ def ask(client, settings, phrase):
         r.raise_for_status()
         msg = r.json()["choices"][0]["message"]
         calls = msg.get("tool_calls") or []
-        return json.loads(calls[0]["function"]["arguments"]) if calls else None, (msg.get("content") or "")[:90]
+        return calls[0]["function"] if calls else None, (msg.get("content") or "")[:90]
     raise RuntimeError("rate limited")
 
 
@@ -127,7 +122,8 @@ def main():
                   + ("" if ok else f"\n      tool={call} said={said!r}"))
             time.sleep(2)
     print(f"\n{len(CASES) - fails}/{len(CASES)} passed")
+    return int(bool(fails))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

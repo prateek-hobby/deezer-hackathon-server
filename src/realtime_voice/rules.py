@@ -23,10 +23,15 @@ def _has(pattern: re.Pattern, text: str) -> bool:
 # Explicit requests to move on. "change" alone is too vague ("it changed my mood"), so it needs an object.
 NEXT_CUE = re.compile(
     r"\b(next|skip|another (one|song|track)|something else|change (the |this )?(song|track|music)|"
-    r"switch (it|the song|tracks?)|move on|play (something|another)|different (song|track)|"
+    r"(just |no,? (dude,? )?)change( it)?|change it|switch (it|the song|tracks?)|move on|"
+    r"(play|put on) (something|another)|i (need|want) something \w+|different (song|track)|"
     r"suivant|suivante|passe|zappe|une autre|autre chose|change de (chanson|musique|morceau))\b")
 # Explicit requests to start playback.
 PLAY_CUE = re.compile(r"\b(play|put on|start|listen to|let'?s hear|replay|again|joue|mets|lance|écouter|rejoue)\b")
+PLAYBACK_NEGATION = re.compile(
+    r"\b(don['’]?t|do not|never|please don['’]?t|ne)\s+(skip|change|switch|play|put on|start|replay|joue|passe|change)\b"
+)
+OFFERED_CHOICE = re.compile(r"^(the\s+)?(first|second|third|last|premier|deuxième|troisième)(\s+one)?[.!]?$")
 # Clear dislike of a song. "bad" alone is left out on purpose ("not bad").
 DISLIKE_CUE = re.compile(
     r"\b(hate|hated|sucks?|don'?t (really )?like|do not like|didn'?t like|dislike|not for me|not my (thing|style|vibe)|"
@@ -42,6 +47,8 @@ LIKE_CUE = re.compile(
     r"heart (it|this)|ajoute(-la|-le)? (à|aux) (mes )?(favoris|titres? (aimés|coups de cœur)))\b")
 NEGATED_LIKE = re.compile(r"\b(don'?t|do not|didn'?t|never)\s+(really\s+)?(like|love|enjoy)\b|n'?aime pas|j'?aime pas")
 NOT_POSITIVE = re.compile(r"\bnot (that |so |very |really |too )?(great|good|nice|amazing|awesome|beautiful|perfect)\b")
+SONG_ASPECT = re.compile(r"\b(chorus|verse|bridge|drums|vocals|guitar|lyrics|production|bass|beat)\b")
+WHOLE_SONG = re.compile(r"\b(this|that|the|whole|entire)\s+(song|track|one)\b")
 
 # One-word turns that are real commands; any other single word is treated as noise
 # (a cough, a lyric leaking from the speakers, "um").
@@ -53,11 +60,19 @@ SHORT_COMMANDS = {
 
 
 def wants_next(words: str) -> bool:
-    return _has(NEXT_CUE, words)
+    return not _has(PLAYBACK_NEGATION, words) and _has(NEXT_CUE, words)
 
 
 def wants_play(words: str) -> bool:
-    return _has(PLAY_CUE, words)
+    return not _has(PLAYBACK_NEGATION, words) and _has(PLAY_CUE, words)
+
+
+def allows_music_action(name, words, args):
+    if name == "skip_track":
+        return wants_next(words) or bool(args.get("themes")) and wants_play(words)
+    if name == "play_track":
+        return wants_play(words) or bool(args.get("pick_id") and OFFERED_CHOICE.fullmatch(words.strip().lower()))
+    return True
 
 
 def sentiment_from_words(words: str) -> str | None:
@@ -81,7 +96,10 @@ def without_titles(words: str, titles) -> str:
 def checked_sentiment(proposed: str | None, words: str, titles=()) -> str:
     """The listener's words decide like/dislike. The LLM's label is kept only when the words support it,
     and a clear "I hate this song" counts even if the LLM labelled it neutral. Mixed stays mixed."""
-    said = sentiment_from_words(without_titles(words, titles))
+    listener_words = without_titles(words, titles)
+    said = sentiment_from_words(listener_words)
+    if said == "dislike" and SONG_ASPECT.search(listener_words.lower()) and not WHOLE_SONG.search(listener_words.lower()):
+        return "mixed"
     if proposed in ("like", "dislike"):
         return proposed if said == proposed else "neutral"
     if proposed == "mixed":

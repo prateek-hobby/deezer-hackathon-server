@@ -1,6 +1,6 @@
 import unittest
 
-from realtime_voice.rules import checked_sentiment, is_noise, sentiment_from_words, wants_next, wants_play
+from realtime_voice.rules import allows_music_action, checked_sentiment, is_noise, sentiment_from_words, wants_next, wants_play
 
 
 class SentimentRules(unittest.TestCase):
@@ -32,6 +32,10 @@ class SentimentRules(unittest.TestCase):
         self.assertEqual(checked_sentiment("dislike", "Don't play Perfect, I hate that one", ["Perfect"]), "dislike")
         self.assertEqual(checked_sentiment("like", "play Love Story", ["Love Story"]), "neutral")
 
+    def test_criticism_of_one_part_does_not_reject_the_whole_song(self):
+        self.assertEqual(checked_sentiment("neutral", "The drums sound terrible"), "mixed")
+        self.assertEqual(checked_sentiment("dislike", "I hate this song because of the drums"), "dislike")
+
 
 class CommandRules(unittest.TestCase):
     def test_next_needs_an_explicit_request(self):
@@ -43,6 +47,13 @@ class CommandRules(unittest.TestCase):
         self.assertTrue(wants_play("play Holocene"))
         self.assertTrue(wants_play("put on the second one"))
         self.assertFalse(wants_play("I played this at my wedding"))
+
+    def test_discovery_playback_commands_and_negation(self):
+        for words in ["I need something calm", "No dude, change", "Please play a relaxing song"]:
+            self.assertTrue(allows_music_action("skip_track", words, {"themes": ["calm"]}), words)
+        self.assertFalse(allows_music_action("skip_track", "Don't skip this one", {}))
+        self.assertFalse(allows_music_action("play_track", "Don't play this song", {}))
+        self.assertTrue(allows_music_action("play_track", "The second one.", {"pick_id": "2"}))
 
     def test_noise_gate(self):
         for text in ["baby", "um", ""]:
