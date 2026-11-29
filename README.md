@@ -4,11 +4,11 @@ This is the standalone Pipecat backend for the Ragam Deezer hackathon project. I
 
 ## Local setup
 
-Use Python 3.11 or later.
+Use Python 3.12 (tested; Pipecat requires Python 3.11 or later).
 
 ```sh
 # From the root of this repository
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 cp .env.example .env
 ```
