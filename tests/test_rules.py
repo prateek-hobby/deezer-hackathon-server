@@ -39,7 +39,8 @@ class SentimentRules(unittest.TestCase):
 
 class CommandRules(unittest.TestCase):
     def test_next_needs_an_explicit_request(self):
-        for words in ["next song please", "skip it", "play something else", "passe à la suivante"]:
+        for words in ["next song please", "skip it", "play something else", "passe à la suivante",
+                      "give me something for right now", "play me something chill"]:
             self.assertTrue(wants_next(words), words)
         self.assertFalse(wants_next("it changed my mood"))
 
@@ -85,6 +86,23 @@ class BlendRules(unittest.TestCase):
             self.assertTrue(wants_blend(words), words)
         for words in ["play something calm", "I love this song", "my friend told me about this song"]:
             self.assertFalse(allows_music_action("blend_tastes", words, {}), words)
+
+
+class AnotherByAndVibeRules(unittest.TestCase):
+    def test_another_song_by_an_artist_plays_that_artist(self):
+        from realtime_voice.rules import another_by, route_music_action
+        self.assertEqual(another_by("play another song from Coldplay"), "coldplay")
+        self.assertEqual(another_by("give me more songs by the weeknd please"), "the weeknd")
+        self.assertEqual(another_by("another one by them", current_artist="Coldplay"), "Coldplay")
+        self.assertIsNone(another_by("another calm song"))
+        self.assertEqual(route_music_action("skip_track", "another song of Coldplay", {}, current_artist="Coldplay"),
+                         ("play_track", {"artist": "coldplay"}))
+
+    def test_same_vibe(self):
+        from realtime_voice.rules import wants_same_vibe
+        for words in ["I need another song in the same vibe", "same genre please", "something similar", "more like this"]:
+            self.assertTrue(wants_same_vibe(words), words)
+        self.assertFalse(wants_same_vibe("I need something calm"))
 
 
 class RoutingRules(unittest.TestCase):

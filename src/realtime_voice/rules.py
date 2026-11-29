@@ -25,6 +25,7 @@ NEXT_CUE = re.compile(
     r"\b(next|skip|another (one|song|track)|something else|change (the |this )?(song|track|music)|"
     r"(just |no,? (dude,? )?)change( it)?|change it|switch (it|the song|tracks?)|move on|"
     r"(play|put on) (something|another)|i (need|want) something \w+|different (song|track)|"
+    r"(give|play) me (something|a song|a track|another)|something for (right )?now|"
     r"suivant|suivante|passe|zappe|une autre|autre chose|change de (chanson|musique|morceau))\b")
 # Explicit requests to start playback.
 PLAY_CUE = re.compile(r"\b(play|put on|start|listen to|let'?s hear|replay|again|joue|mets|lance|écouter|rejoue)\b")
@@ -114,6 +115,32 @@ def wants_end(words: str) -> bool:
     return _has(END_CUE, words)
 
 
+# "Same vibe / same genre": keep the playing song's genre instead of exploring.
+SAME_VIBE_CUE = re.compile(
+    r"\b((same|similar) (vibe|genre|style|mood|energy|kind|type|feel|sound)|more like (this|that)|like this (one|song|track)|"
+    r"something similar|in the same (vein|style|genre)|keep (the|this) (vibe|genre|mood)|même (genre|style|ambiance))\b")
+# "Another song by Coldplay", "more from Daft Punk", "another one by them".
+ANOTHER_BY = re.compile(
+    r"\b(another|other|more|different|one more)\s+(\w+\s+)?(songs?|tracks?|tunes?|ones?)?\s*(by|from|of)\s+(?P<artist>[^.?!,]+)")
+SAME_ARTIST_WORDS = {"them", "this artist", "this band", "the same artist", "him", "her", "this singer", "this guy",
+                     "this group", "that artist", "that band", "the artist"}
+
+
+def wants_same_vibe(words: str) -> bool:
+    return _has(SAME_VIBE_CUE, words)
+
+
+def another_by(words: str, current_artist: str | None = None) -> str | None:
+    """The artist in "another song by X" (the playing artist for "by them"), else None."""
+    match = ANOTHER_BY.search(words.lower())
+    if not match:
+        return None
+    artist = re.sub(r"\s+(please|thanks|thank you|now|instead|then)\s*$", "", match.group("artist").strip())
+    if artist in SAME_ARTIST_WORDS:
+        return current_artist or None
+    return artist or None
+
+
 def wants_suggestions(words: str) -> bool:
     return _has(SUGGEST_CUE, words)
 
@@ -129,10 +156,15 @@ def comparison_target(words: str) -> str | None:
     return "previous" if _has(PREVIOUS_REF, text) else "current"
 
 
-def route_music_action(name, words, args):
+def route_music_action(name, words, args, current_artist=None):
     """The tool to actually run as (name, args), or None when the listener's words support no action.
     A skip or play the rules block is re-routed when the words clearly asked for something else:
     a comparison is recorded, a browsing request shows suggestions. Nothing else changes the music."""
+    # "Another song by Coldplay": play that artist, even if the model chose skip or suggest (a skip
+    # deliberately leaves the current artist out, so it can never answer this).
+    artist = another_by(words, current_artist)
+    if artist and name in ("skip_track", "suggest_tracks", "play_track") and not args.get("title"):
+        return "play_track", {"artist": args.get("artist") or artist}
     # "I need something calm" asks for a change now: switch songs rather than only listing options,
     # unless the words also ask to browse ("show me", "suggest", "similar").
     if name == "suggest_tracks" and wants_next(words) and not wants_suggestions(words):

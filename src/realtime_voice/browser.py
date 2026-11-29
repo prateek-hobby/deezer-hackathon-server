@@ -53,6 +53,8 @@ PROMPT = (
     + "For an action use one tool before replying. Previews end and wait. "
     "Use get_track_facts for song or artist questions, passing a name if outside the current or previous track. "
     "Use skip_track for next, skip, 'just change it', or 'I need something calm'. Pass requested qualities as themes. "
+    "For 'another song in the same vibe/genre' use skip_track (Ragam keeps the genre). For another song by an artist "
+    "('another Coldplay song', 'more from Daft Punk'), use play_track with that artist and no title, never skip_track. "
     "To see options without changing the song ('show me something calmer', 'suggest similar ones') use suggest_tracks. "
     "Themes are 2-3 short playlist-style search words (calm, nostalgia, road trip), never the listener's sentence. "
     "Use play_track for a named song or artist even if absent from player state, pick_id for an offered pick, "
@@ -321,7 +323,7 @@ async def run_browser_voice(connection, settings, initial_state, language, music
         return [item.strip()[:60] for item in value[:limit] if isinstance(item, str) and item.strip()]
 
     async def execute_music_tool(name, call_id, args):
-        routed = rules.route_music_action(name, listener_words, args)
+        routed = rules.route_music_action(name, listener_words, args, current_artist=turn_track.get("artist"))
         if routed is None:
             return {"ok": False, "error": "not_requested"}
         if routed[0] != name:
@@ -342,7 +344,8 @@ async def run_browser_voice(connection, settings, initial_state, language, music
             LOG.info("Music tool catalogue call=%s status=%s match=%s", call_id, result.get("error", "ok"), track["id"])
             return result
 
-        details = {"track_id": turn_track["id"], "themes": text_list(args.get("themes"), 3)}
+        details = {"track_id": turn_track["id"], "themes": text_list(args.get("themes"), 3),
+                   "similar": rules.wants_same_vibe(listener_words)}
         if name == "play_track":
             details["pick_id"] = args.get("pick_id")
             if args.get("title") or args.get("artist"):

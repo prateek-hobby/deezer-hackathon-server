@@ -63,6 +63,9 @@ CASES = [
     ("I'm here with my friend Maya, she loves Khruangbin and I'm more into Radiohead. Find us something.", {"blend:2"}),
     ("We're listening together, I like Daft Punk and my brother likes Pink Floyd.", {"blend:2"}),
     ("I'm with my friend, find something for both of us.", {"none", "blend-ask"}),
+    ("Play another song from Coldplay.", {"play-artist:coldplay"}),
+    ("Give me another one by them.", {"play-artist:fleetwood mac"}),
+    ("I need another song in the same vibe.", {"next", "next:themed", "suggest"}),
     ("My friend told me about this song.", {"none", "reflect"}),
 ]
 
@@ -74,7 +77,7 @@ def effect(call, words):
         return "provider_error"
     action = call["name"]
     args = json.loads(call["arguments"])
-    routed = rules.route_music_action(action, words, args)
+    routed = rules.route_music_action(action, words, args, current_artist=CURRENT["artist"])
     if routed is None:
         return "none"
     action, args = routed
@@ -92,6 +95,8 @@ def effect(call, words):
     if action == "play_track":
         title = args.get("title")
         offered = next((pick["id"] for pick in PICKS if pick["title"] == title), None)
+        if not title and not args.get("pick_id") and args.get("artist"):
+            return f"play-artist:{args['artist'].lower()}"
         return f"play:{args.get('pick_id') or offered or title or CURRENT['id']}"
     if action == "record_preference":
         if args.get("preferred") in ("current", "previous"):
