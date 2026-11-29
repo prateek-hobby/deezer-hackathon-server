@@ -269,8 +269,12 @@ async def run_browser_voice(connection, settings, initial_state, language, music
         return [item.strip()[:60] for item in value[:limit] if isinstance(item, str) and item.strip()]
 
     async def execute_music_tool(name, call_id, args):
-        if not rules.allows_music_action(name, listener_words, args):
+        routed = rules.route_music_action(name, listener_words, args)
+        if routed is None:
             return {"ok": False, "error": "not_requested"}
+        if routed[0] != name:
+            LOG.info("Music tool rerouted call=%s from=%s to=%s", call_id, name, routed[0])
+        name, args = routed
         if name == "search_catalogue":
             return await search_catalogue(catalogue, args.get("title"), args.get("artist"))
         if name == "get_track_facts":

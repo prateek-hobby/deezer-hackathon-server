@@ -64,3 +64,27 @@ class CommandRules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoutingRules(unittest.TestCase):
+    def test_allowed_actions_pass_through(self):
+        from realtime_voice.rules import route_music_action
+        self.assertEqual(route_music_action("skip_track", "skip this", {}), ("skip_track", {}))
+        self.assertEqual(route_music_action("get_track_facts", "what album is this", {}), ("get_track_facts", {}))
+
+    def test_browsing_sent_to_skip_shows_suggestions(self):
+        from realtime_voice.rules import route_music_action
+        self.assertEqual(route_music_action("skip_track", "Show me something similar, but calmer.", {"themes": ["calm"]}),
+                         ("suggest_tracks", {"themes": ["calm"]}))
+
+    def test_comparison_sent_to_play_is_recorded(self):
+        from realtime_voice.rules import comparison_target, route_music_action
+        self.assertEqual(route_music_action("play_track", "I prefer the previous song.", {"title": "Time"}),
+                         ("record_preference", {"preferred": "previous"}))
+        self.assertEqual(comparison_target("this one is better than the last one"), "current")
+        self.assertIsNone(comparison_target("what album is this"))
+
+    def test_unclear_words_still_do_nothing(self):
+        from realtime_voice.rules import route_music_action
+        self.assertIsNone(route_music_action("skip_track", "it feels like time is slipping away", {}))
+        self.assertIsNone(route_music_action("play_track", "I played this at my wedding", {}))

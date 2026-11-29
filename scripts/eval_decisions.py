@@ -64,8 +64,10 @@ def effect(call, words):
         return "none"
     action = call["name"]
     args = json.loads(call["arguments"])
-    if not rules.allows_music_action(action, words, args):
+    routed = rules.route_music_action(action, words, args)
+    if routed is None:
         return "none"
+    action, args = routed
     if action == "get_track_facts":
         return "facts"
     if action == "suggest_tracks":

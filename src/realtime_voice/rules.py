@@ -75,6 +75,45 @@ def allows_music_action(name, words, args):
     return True
 
 
+# Browsing requests: see options without changing the song ("show me something calmer").
+SUGGEST_CUE = re.compile(
+    r"\b(show|suggest|suggestions?|recommend|recommendations?|options|similar|more like (this|that)|what else|"
+    r"give me (some|a few)|any (other )?ideas|propose|propositions?|montre|suggère|recommande)\b")
+# Comparisons between two songs ("I prefer the previous song", "this is better than the last one").
+COMPARE_CUE = re.compile(r"\b(prefer|preferred|better than|worse than|more than the|je préfère|mieux que)\b")
+PREVIOUS_REF = re.compile(r"\b(previous|last|other|before|earlier|first one|précédente?|d'avant|l'autre)\b")
+
+
+def wants_suggestions(words: str) -> bool:
+    return _has(SUGGEST_CUE, words)
+
+
+def comparison_target(words: str) -> str | None:
+    """'previous' or 'current' when the words compare two songs, else None."""
+    if not _has(COMPARE_CUE, words):
+        return None
+    text = words.lower()
+    # "I prefer the previous song" -> previous; "this is better than the last one" -> current.
+    if re.search(r"\b(better|prefer\w*|mieux)\b.{0,25}\bthan\b", text) and _has(PREVIOUS_REF, text.split("than", 1)[1]):
+        return "current"
+    return "previous" if _has(PREVIOUS_REF, text) else "current"
+
+
+def route_music_action(name, words, args):
+    """The tool to actually run as (name, args), or None when the listener's words support no action.
+    A skip or play the rules block is re-routed when the words clearly asked for something else:
+    a comparison is recorded, a browsing request shows suggestions. Nothing else changes the music."""
+    if allows_music_action(name, words, args):
+        return name, args
+    if name in ("skip_track", "play_track"):
+        target = comparison_target(words)
+        if target:
+            return "record_preference", {"preferred": target}
+        if wants_suggestions(words):
+            return "suggest_tracks", {"themes": args.get("themes") or []}
+    return None
+
+
 def sentiment_from_words(words: str) -> str | None:
     """'dislike', 'like' or None when the listener's words don't clearly say either."""
     text = words.lower()
