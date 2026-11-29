@@ -63,14 +63,33 @@ async def search_catalogue(client, title, artist):
     ]}
 
 
-async def playable_match(client, title, artist):
+async def playable_match(client, title, artist, avoid=()):
+    """The playable track for a named song, or for an artist alone ("another song by The Weeknd").
+    avoid: tracks just heard ({"id", "title"}). With no title, the artist's other songs come first, so
+    "another one" never replays the song playing (or a remaster of it). A named title always plays."""
     result = await catalogue_matches(client, title, artist, exact_title=True)
     if not result["ok"]:
         return result
-    for track in result["tracks"]:
-        if track.get("preview"):
-            return {"ok": True, "track": track}
-    return {"ok": False, "error": "catalogue_preview_unavailable"}
+    playable = [track for track in result["tracks"] if track.get("preview")]
+    if not playable:
+        return {"ok": False, "error": "catalogue_preview_unavailable"}
+    if not clean_text(title) and avoid:
+        heard_ids = {str(t.get("id")) for t in avoid if isinstance(t, dict)}
+        heard_titles = {normalized(base_title(t.get("title", ""))) for t in avoid if isinstance(t, dict)}
+        fresh = [t for t in playable if t["id"] not in heard_ids and normalized(base_title(t["title"])) not in heard_titles]
+        if fresh:
+            return {"ok": True, "track": fresh[0]}
+        return {"ok": False, "error": "no_other_track"}
+    return {"ok": True, "track": playable[0]}
+
+
+def base_title(title):
+    """'Blinding Lights (Remastered 2020) - Live' -> 'Blinding Lights': versions of one song."""
+    title = title if isinstance(title, str) else ""
+    for mark in (" (", " [", " - "):
+        if mark in title:
+            title = title.split(mark, 1)[0]
+    return title
 
 
 async def catalogue_facts(client, track_id, artist):

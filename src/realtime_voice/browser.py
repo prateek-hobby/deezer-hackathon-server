@@ -81,6 +81,7 @@ REPLY_PROMPT = (
     "A saved preference informs Ragam picks. Only confirm a Deezer save if the tool confirms it. "
     "If feedback_saved is false, say the music started but feedback failed. "
     "For a lookup, briefly relay the matches or distinguish missing match, preview unavailable, and lookup failure. "
+    "If no_other_track, say this is the only song by that artist you can play right now. "
     "If need_two_tastes, ask what the other person likes. After blend_tastes, say the picks sit between both tastes "
     "and name one. "
     "If ended is true, say a warm one-sentence goodbye and that their recap is on screen, where they can save "
@@ -346,7 +347,8 @@ async def run_browser_voice(connection, settings, initial_state, language, music
             details["pick_id"] = args.get("pick_id")
             if args.get("title") or args.get("artist"):
                 issued_turn = turn
-                match = await playable_match(catalogue, args.get("title"), args.get("artist"))
+                heard = [track for track in (turn_track, turn_previous) if track]
+                match = await playable_match(catalogue, args.get("title"), args.get("artist"), avoid=heard)
                 LOG.info("Music tool catalogue call=%s status=%s match=%s", call_id,
                          match.get("error", "ok"), match.get("track", {}).get("id", "-"))
                 if not match["ok"]:

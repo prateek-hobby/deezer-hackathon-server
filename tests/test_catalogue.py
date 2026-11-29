@@ -27,6 +27,24 @@ class CatalogueToolsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([(t["id"], t["preview_available"]) for t in search["tracks"]],
                              [("2", False), ("3", True)])
 
+    async def test_another_song_by_the_artist_never_replays_the_one_playing(self):
+        def catalogue(request):
+            return httpx.Response(200, json={"tracks": [
+                {"id": "10", "title": "Blinding Lights", "artist": "The Weeknd", "preview": "audio"},
+                {"id": "11", "title": "Blinding Lights (Remastered)", "artist": "The Weeknd", "preview": "audio"},
+                {"id": "12", "title": "Save Your Tears", "artist": "The Weeknd", "preview": "audio"},
+            ]})
+
+        playing = {"id": "10", "title": "Blinding Lights", "artist": "The Weeknd"}
+        async with httpx.AsyncClient(base_url="http://localhost:3000", transport=httpx.MockTransport(catalogue)) as client:
+            # "another song by The Weeknd": skip the song playing and its other versions
+            self.assertEqual((await playable_match(client, "", "The Weeknd", avoid=[playing]))["track"]["id"], "12")
+            # a named title still plays, even if it is the song playing
+            self.assertEqual((await playable_match(client, "Blinding Lights", "The Weeknd", avoid=[playing]))["track"]["id"], "10")
+            # nothing else by the artist: say so rather than replaying
+            only = [{"id": "10", "title": "Blinding Lights"}, {"id": "12", "title": "Save Your Tears"}]
+            self.assertEqual((await playable_match(client, "", "The Weeknd", avoid=only))["error"], "no_other_track")
+
     async def test_facts_use_flask_and_distinguish_missing_data_from_failure(self):
         def catalogue(request):
             if request.url.path == "/catalog/track/3":
