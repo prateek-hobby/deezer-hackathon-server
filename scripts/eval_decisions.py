@@ -26,7 +26,7 @@ PICKS = [{"id": "70322130", "title": "Holocene", "artist": "Bon Iver"},
          {"id": "142986206", "title": "Perfect", "artist": "Ed Sheeran"},
          {"id": "3135553", "title": "Teardrop", "artist": "Massive Attack"}]
 PLAYER = {"track": CURRENT, "playback": "playing", "picks": PICKS, "previous_track": PREVIOUS,
-          "track_at_speech_start": CURRENT}
+          "track_at_speech_start": CURRENT, "moment": {"daypart": "late_night", "weekend": False}}
 
 # phrase -> accepted effects
 CASES = [
@@ -59,6 +59,7 @@ CASES = [
     ("I think I need to end the session, can you end it?", {"end"}),
     ("I'm done for today, show me the recap.", {"end"}),
     ("This song feels like the end of the world.", {"reflect", "none"}),
+    ("Give me something for right now.", {"suggest", "next:themed"}),
 ]
 
 

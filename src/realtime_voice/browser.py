@@ -67,7 +67,10 @@ PROMPT = (
     "Extract only stated themes and aspects. Use lasting only for general tastes. "
     "Questions, replay, and passive listening do not imply preferences. Do not infer emotion or voice energy. "
     "When the listener asks to end, finish or wrap up the session, use end_session: the app shows a recap where they "
-    "can save their liked songs as a Deezer playlist. Never list a playlist yourself."
+    "can save their liked songs as a Deezer playlist. Never list a playlist yourself. "
+    "Player state may include the listener's local moment (morning, afternoon, evening, late_night, weekend). "
+    "When they ask for something without a mood ('something for now', 'surprise me'), pass a fitting theme "
+    "(late_night: calm, late night; morning: wake up, morning). Mention the moment only when it helps, at most once."
 )
 REPLY_PROMPT = (
     VOICE_STYLE
@@ -79,6 +82,7 @@ REPLY_PROMPT = (
     "their liked songs as a playlist. Do not list songs."
 )
 PLAYBACK = {"playing", "paused", "ended", "loading", "unavailable"}
+DAYPARTS = {"morning", "afternoon", "evening", "late_night"}
 VOICE_HISTORY_TURNS = 4
 CATALOGUE_PLAY_PROTOCOL = 2
 
@@ -111,7 +115,11 @@ def player_state(value):
         return None
     offered = value.get("picks", [])
     picks = [track_state(item) for item in offered[:6]] if isinstance(offered, list) else []
-    return {"track": track, "playback": playback, "picks": [item for item in picks if item]}
+    state = {"track": track, "playback": playback, "picks": [item for item in picks if item]}
+    moment = value.get("moment")
+    if isinstance(moment, dict) and moment.get("daypart") in DAYPARTS:
+        state["moment"] = {"daypart": moment["daypart"], "weekend": moment.get("weekend") is True}
+    return state
 
 
 def confirm_playback(action, details, result):
@@ -199,7 +207,25 @@ class RagamUIWorker(UIWorker):
         return confirm_playback(action, details, result)
 
 
+def _nullable(spec):
+    """Optional fields accept null: models sometimes send `"pick_id": null` for an unused field, and Groq rejects
+    the whole tool call (400) when the schema says string. That ended live turns with a pipeline error."""
+    spec = dict(spec)
+    if isinstance(spec.get("type"), str):
+        spec["type"] = [spec["type"], "null"]
+    if "enum" in spec:
+        spec["enum"] = [*spec["enum"], None]
+    return spec
+
+
 def music_tool_schemas():
+    return [FunctionSchema(schema.name, schema.description,
+                           {key: spec if key in schema.required else _nullable(spec) for key, spec in schema.properties.items()},
+                           schema.required)
+            for schema in _music_tool_schemas()]
+
+
+def _music_tool_schemas():
     search_fields = {
         "title": {"type": "string", "description": "Song title, when the listener names one."},
         "artist": {"type": "string", "description": "Artist name, when the listener names one."},

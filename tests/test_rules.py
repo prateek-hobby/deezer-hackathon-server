@@ -109,3 +109,21 @@ class ChangeNowRules(unittest.TestCase):
         self.assertEqual(route_music_action("suggest_tracks", "Show me something similar, but calmer.", {"themes": ["calm"]}),
                          ("suggest_tracks", {"themes": ["calm"]}))
         self.assertEqual(route_music_action("suggest_tracks", "I want something similar", {}), ("suggest_tracks", {}))
+
+
+class MomentState(unittest.TestCase):
+    def test_player_state_keeps_a_valid_moment_only(self):
+        from realtime_voice.browser import player_state
+        base = {"track": {"id": "1", "title": "T", "artist": "A"}, "playback": "playing", "picks": []}
+        self.assertEqual(player_state({**base, "moment": {"daypart": "late_night", "weekend": True}})["moment"],
+                         {"daypart": "late_night", "weekend": True})
+        self.assertNotIn("moment", player_state({**base, "moment": {"daypart": "teatime"}}))
+        self.assertNotIn("moment", player_state(base))
+
+
+class ToolSchemas(unittest.TestCase):
+    def test_optional_fields_accept_null(self):
+        from realtime_voice.browser import music_tool_schemas
+        record = next(s for s in music_tool_schemas() if s.name == "record_preference")
+        self.assertEqual(record.properties["pick_id"]["type"], ["string", "null"])
+        self.assertIn(None, record.properties["sentiment"]["enum"])
